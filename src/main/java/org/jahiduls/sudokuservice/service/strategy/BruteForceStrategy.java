@@ -40,6 +40,10 @@ public class BruteForceStrategy implements SolverStrategy {
             return PuzzleSolution.builder().puzzle(puzzle).solved(true).build();
         }
 
+        if (y >= puzzleSize()) {
+            return PuzzleSolution.builder().puzzle(puzzle).solved(false).build();
+        }
+
         if (isBlank(puzzle, x, y)) {
             // Try with candidates in the current position
             log.debug("Cell is blank at ({}, {}). Trying with candidates.", x, y);
@@ -72,8 +76,6 @@ public class BruteForceStrategy implements SolverStrategy {
             // Attempt solution from the next position
             int nextX = (x + 1) % puzzleSize();
             int nextY = y + ((x + 1) / puzzleSize());
-
-            // TODO - handle Y out of bounds
 
             final PuzzleSolution solution = solveFromPosition(puzzle, nextX, nextY);
             if (solution.isSolved()) {
