@@ -60,3 +60,10 @@ jacocoTestReport {
         html.enabled true
     }
 }
+
+tasks.register('benchmark', JavaExec) {
+    group = 'verification'
+    description = 'Runs deterministic Sudoku solver benchmarks'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'org.jahiduls.sudokuservice.service.strategy.SolverBenchmark'
+}
