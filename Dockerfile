@@ -1,6 +1,25 @@
-FROM openjdk:11.0.16-jre-slim
+FROM docker.io/library/eclipse-temurin:17-jdk AS builder
 
-COPY ./build/libs/*.jar /usr/lib/app.jar
+WORKDIR /workspace
 
-CMD ["java", "-jar", "/usr/lib/app.jar"]
+COPY gradlew settings.gradle build.gradle ./
+COPY gradle ./gradle
+RUN ./gradlew --no-daemon dependencies
 
+COPY src ./src
+RUN ./gradlew --no-daemon bootJar \
+    && set -- build/libs/*.jar \
+    && test "$#" -eq 1 \
+    && cp "$1" /workspace/app.jar
+
+FROM docker.io/library/eclipse-temurin:21-jre-alpine
+
+RUN addgroup -S app && adduser -S app -G app
+
+WORKDIR /app
+COPY --from=builder --chown=app:app /workspace/app.jar /app/app.jar
+
+USER app
+EXPOSE 8080
+
+ENTRYPOINT ["java", "-jar", "/app/app.jar"]
