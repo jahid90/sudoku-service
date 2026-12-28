@@ -5,12 +5,9 @@ import org.jahiduls.sudokuservice.dao.Cell;
 import org.jahiduls.sudokuservice.dao.Puzzle;
 import org.jahiduls.sudokuservice.exceptions.UnsolvablePuzzleException;
 
-import java.util.Set;
-
+import static org.jahiduls.sudokuservice.utilities.PuzzleDimensionUtils.puzzleBlockSize;
 import static org.jahiduls.sudokuservice.utilities.PuzzleDimensionUtils.puzzleSize;
-import static org.jahiduls.sudokuservice.utilities.PuzzleSolverUtils.candidatesForCell;
 import static org.jahiduls.sudokuservice.utilities.PuzzleSolverUtils.isBlank;
-import static org.jahiduls.sudokuservice.utilities.PuzzleSolverUtils.isSolved;
 
 @Log4j2
 public class BruteForceStrategy implements SolverStrategy {
@@ -18,9 +15,10 @@ public class BruteForceStrategy implements SolverStrategy {
     @Override
     public PuzzleSolution solve(Puzzle puzzle) throws UnsolvablePuzzleException {
 
-        final PuzzleSolution solution = solveFromPosition(puzzle, 0, 0);
+        final boolean solved = solveFromPosition(puzzle, 0);
 
-        if (solution.isSolved()) {
+        if (solved) {
+            final PuzzleSolution solution = PuzzleSolution.builder().puzzle(puzzle).solved(true).build();
             log.info("Puzzle is solved! \n{}", solution.getPuzzle());
 
             return solution;
@@ -31,64 +29,79 @@ public class BruteForceStrategy implements SolverStrategy {
         throw UnsolvablePuzzleException.newException().withMessage("Puzzle can not be solved").build();
     }
 
-    private PuzzleSolution solveFromPosition(Puzzle puzzle, int x, int y) {
+    private boolean solveFromPosition(Puzzle puzzle, int position) {
 
-        log.debug("({}, {}) -> \n{}", x, y, puzzle);
+        final int size = puzzleSize();
+        final int totalCells = size * size;
 
-        // If puzzle is solved, return it
-        if (isSolved(puzzle)) {
-            return PuzzleSolution.builder().puzzle(puzzle).solved(true).build();
+        for (int pos = position; pos < totalCells; pos++) {
+            final int x = pos % size;
+            final int y = pos / size;
+
+            if (isBlank(puzzle, x, y)) {
+                if (log.isDebugEnabled()) {
+                    log.debug("Cell is blank at ({}, {}). Trying with candidates.", x, y);
+                }
+
+                return solveWithCandidatesAt(puzzle, x, y, pos);
+            }
         }
 
-        if (y >= puzzleSize()) {
-            return PuzzleSolution.builder().puzzle(puzzle).solved(false).build();
-        }
-
-        if (isBlank(puzzle, x, y)) {
-            // Try with candidates in the current position
-            log.debug("Cell is blank at ({}, {}). Trying with candidates.", x, y);
-
-            return solveWithCandidatesAt(x, y, puzzle);
-        } else {
-            // Else, try the next position
-            int nextX = (x + 1) % puzzleSize();
-            int nextY = y + ((x + 1) / puzzleSize());
-            log.debug("Cell is not blank at ({}, {}). Trying candidates at the next position at ({}, {})", x, y, nextX, nextY);
-
-            return solveFromPosition(puzzle, nextX, nextY);
-        }
+        return true;
     }
 
-    private PuzzleSolution solveWithCandidatesAt(int x, int y, Puzzle puzzle) {
+    private boolean solveWithCandidatesAt(Puzzle puzzle, int x, int y, int pos) {
 
-        final Set<Integer> candidates = candidatesForCell(puzzle, x, y);
-        final Cell cell = puzzle.getCellAt(x, y); // Should be blank?
+        final int size = puzzleSize();
+        final int used = usedValuesMask(puzzle, x, y);
 
-        log.debug("Candidates at ({}, {}) are: {}", x, y, candidates);
-
-        for (Integer candidate : candidates) {
+        for (int candidate = 1; candidate <= size; candidate++) {
+            if ((used & (1 << candidate)) != 0) {
+                continue;
+            }
 
             // Update current position with a candidate
             puzzle.setCellAt(x, y, Cell.of(candidate));
 
-            log.debug("Placed candidate: {} at ({}, {})", candidate, x, y);
-
-            // Attempt solution from the next position
-            int nextX = (x + 1) % puzzleSize();
-            int nextY = y + ((x + 1) / puzzleSize());
-
-            final PuzzleSolution solution = solveFromPosition(puzzle, nextX, nextY);
-            if (solution.isSolved()) {
-                return solution;
+            if (log.isDebugEnabled()) {
+                log.debug("Placed candidate: {} at ({}, {})", candidate, x, y);
             }
 
-            // If puzzle has not yet been solved, revert the cell back to original state and try with the next cell;
-            puzzle.setCellAt(x, y, cell);
+            if (solveFromPosition(puzzle, pos + 1)) {
+                return true;
+            }
 
-            log.debug("Restored candidate: {} at ({}, {})", candidate, x, y);
+            // If puzzle has not yet been solved, revert the cell back to blank and try the next candidate
+            puzzle.setCellAt(x, y, Cell.BLANK);
+
+            if (log.isDebugEnabled()) {
+                log.debug("Restored blank at ({}, {}) after candidate: {}", x, y, candidate);
+            }
         }
 
-        return PuzzleSolution.builder().puzzle(puzzle).solved(false).build();
+        return false;
+    }
+
+    private int usedValuesMask(Puzzle puzzle, int x, int y) {
+
+        final int size = puzzleSize();
+        final int blockSize = puzzleBlockSize();
+        int used = 0;
+
+        for (int i = 0; i < size; i++) {
+            used |= 1 << puzzle.getCellAt(i, y).getValue();
+            used |= 1 << puzzle.getCellAt(x, i).getValue();
+        }
+
+        final int blockStartX = (x / blockSize) * blockSize;
+        final int blockStartY = (y / blockSize) * blockSize;
+        for (int by = blockStartY; by < blockStartY + blockSize; by++) {
+            for (int bx = blockStartX; bx < blockStartX + blockSize; bx++) {
+                used |= 1 << puzzle.getCellAt(bx, by).getValue();
+            }
+        }
+
+        return used;
     }
 
 }
