@@ -55,3 +55,40 @@ Speedups are computed from unrounded `Total (ms)` ratios. The constant `48.1 KiB
 | medium | 20 | 33.154 | 1.658 | 48.1 |
 | hard | 5 | 1702.097 | 340.419 | 48.1 |
 | backtrack_heavy | 3 | 13.969 | 4.656 | 48.1 |
+
+## PR #3 — Bitmask + MRV `SolverStrategy` (`BitmaskMrvStrategy`)
+
+- Environment: Rootless Podman `docker.io/library/maven:3.9-eclipse-temurin-17` (ARM64), Gradle 7.6.6
+- All 70 unit tests passing (`./gradlew clean test build jacocoTestReport benchmark --no-daemon`), including 8 new tests in `BitmaskMrvStrategyTest` (3 verifying identical 81-cell solutions against `BruteForceStrategy` across benchmark, test-data, and edge-case puzzles, and 5 covering empty-board validity, unsolvable/backtracking non-mutation, conflicting clues, and statelessness).
+- Changes: added stateless `BitmaskMrvStrategy` implementing `SolverStrategy` with precomputed row/column/block lookup tables, primitive `int[]` bitmasks, Minimum Remaining Values (MRV) cell selection with immediate dead-end pruning, zero mutation on unsolvable/conflicting inputs, and write-back of only the filled blank cells. Extended `SolverBenchmark` to benchmark both strategies back-to-back (plus optional `brute`/`bitmask` CLI arg) and assert cell-by-cell identical solutions. `StrategyConfig` remains unchanged (default switch is PR #4).
+
+### Before (`BruteForceStrategy`) vs After (`BitmaskMrvStrategy`, Same-Session)
+
+| Case | Iters | BruteForce (ms/iter) | BitmaskMRV (ms/iter) | Speedup | BruteForce (KiB/iter) | BitmaskMRV (KiB/iter) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| easy | 20 | 8.202 | 1.494 | 5.49x | 48.1 | 48.9 |
+| medium | 20 | 1.375 | 0.690 | 1.99x | 48.1 | 48.9 |
+| hard | 5 | 405.455 | 3.623 | 111.91x | 48.1 | 48.9 |
+| backtrack_heavy | 3 | 5.345 | 0.705 | 7.58x | 48.1 | 48.9 |
+
+Speedups are computed from unrounded `totalNs` ratios. Both strategies stay constant in per-iteration heap allocation across all four cases, confirming zero per-node allocation during recursion. The `+0.8 KiB/iter` increase in `BitmaskMrvStrategy` (`48.9` vs `48.1 KiB/iter`) comes from the flat per-call primitive arrays (`rowMask`, `colMask`, `blockMask`, `emptyCells`, `solution`, ~856 bytes total); the remaining `~48.1 KiB/iter` is non-recursive harness and return overhead (`Puzzle.from(template)`, `isValid()`, and the returned `PuzzleSolution`).
+
+### PR #3 Raw Output (`:benchmark` task from `./gradlew clean test build jacocoTestReport benchmark --no-daemon`)
+
+#### `BruteForceStrategy`
+
+| Case | Iters | Total (ms) | Per-iter (ms) | Alloc/iter (KiB) |
+| --- | ---: | ---: | ---: | ---: |
+| easy | 20 | 164.033 | 8.202 | 48.1 |
+| medium | 20 | 27.506 | 1.375 | 48.1 |
+| hard | 5 | 2027.276 | 405.455 | 48.1 |
+| backtrack_heavy | 3 | 16.035 | 5.345 | 48.1 |
+
+#### `BitmaskMrvStrategy`
+
+| Case | Iters | Total (ms) | Per-iter (ms) | Alloc/iter (KiB) |
+| --- | ---: | ---: | ---: | ---: |
+| easy | 20 | 29.880 | 1.494 | 48.9 |
+| medium | 20 | 13.797 | 0.690 | 48.9 |
+| hard | 5 | 18.116 | 3.623 | 48.9 |
+| backtrack_heavy | 3 | 2.114 | 0.705 | 48.9 |
