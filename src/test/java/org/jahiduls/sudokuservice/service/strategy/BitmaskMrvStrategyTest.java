@@ -156,6 +156,44 @@ public class BitmaskMrvStrategyTest {
     }
 
     @Test
+    public void throwsUnsolvableAndDoesNotMutateWhenNakedSinglePropagationContradicts() throws Exception {
+        String[] cases = {
+                // Direct single-conflict: (0,0) forced to 1 leaves (1,0) with 0 candidates
+                "003456789"
+                        + "000000000"
+                        + "000000000"
+                        + "200000000"
+                        + "000000000"
+                        + "000000000"
+                        + "020000000"
+                        + "000000000"
+                        + "000000000",
+                // Multi-step cascade: (0,0)=1 forces (1,0)=2, leaving (1,6) with 0 candidates
+                "003456789"
+                        + "000000000"
+                        + "000000000"
+                        + "200000000"
+                        + "000000000"
+                        + "000000000"
+                        + "405678913"
+                        + "000000000"
+                        + "000000000"
+        };
+
+        for (int i = 0; i < cases.length; i++) {
+            Puzzle original = parse(cases[i]);
+            Puzzle puzzle = parse(cases[i]);
+            assertTrue("Expected valid input puzzle for case " + i, puzzle.isValid());
+            try {
+                bitmaskMrvStrategy.solve(puzzle);
+                fail("Expected UnsolvablePuzzleException for propagation conflict case " + i);
+            } catch (UnsolvablePuzzleException expected) {
+                assertSameGrid("propagation_conflict_" + i, original, puzzle);
+            }
+        }
+    }
+
+    @Test
     public void isStatelessAcrossRepeatedInvocations() throws Exception {
         String easy = SolverBenchmark.CASES.get(0).rawPuzzle;
         String hard = SolverBenchmark.CASES.get(2).rawPuzzle;

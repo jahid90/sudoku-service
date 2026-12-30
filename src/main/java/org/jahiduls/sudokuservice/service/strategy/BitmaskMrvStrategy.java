@@ -9,8 +9,9 @@ import static org.jahiduls.sudokuservice.utilities.PuzzleDimensionUtils.puzzleBl
 import static org.jahiduls.sudokuservice.utilities.PuzzleDimensionUtils.puzzleSize;
 
 /**
- * Stateless backtracking solver using row/column/block bitmasks and
- * Minimum Remaining Values (MRV) cell selection with immediate dead-end pruning.
+ * Stateless backtracking solver using row/column/block bitmasks, iterative
+ * naked-single constraint propagation, and Minimum Remaining Values (MRV) cell
+ * selection with immediate dead-end pruning.
  */
 @Log4j2
 public class BitmaskMrvStrategy implements SolverStrategy {
@@ -97,38 +98,60 @@ public class BitmaskMrvStrategy implements SolverStrategy {
             int[] blockMask,
             int[] solution
     ) {
-        if (depth == emptyCount) {
-            return true;
-        }
-
+        int curDepth = depth;
         int bestIdx = depth;
         int bestMask = 0;
-        int bestCount = SIZE + 1;
+        int bestCount;
 
-        for (int i = depth; i < emptyCount; i++) {
-            final int cellIdx = emptyCells[i];
-            final int candidates = ALL_CANDIDATES_MASK
-                    & ~(rowMask[ROW[cellIdx]] | colMask[COL[cellIdx]] | blockMask[BLOCK[cellIdx]]);
-
-            if (candidates == 0) {
-                return false;
+        while (true) {
+            if (curDepth == emptyCount) {
+                return true;
             }
 
-            final int count = Integer.bitCount(candidates);
-            if (count < bestCount) {
-                bestCount = count;
-                bestMask = candidates;
-                bestIdx = i;
-                if (count == 1) {
-                    break;
+            boolean progressed = false;
+            bestCount = SIZE + 1;
+
+            for (int i = curDepth; i < emptyCount; i++) {
+                final int cellIdx = emptyCells[i];
+                final int r = ROW[cellIdx];
+                final int c = COL[cellIdx];
+                final int b = BLOCK[cellIdx];
+                final int candidates = ALL_CANDIDATES_MASK & ~(rowMask[r] | colMask[c] | blockMask[b]);
+
+                if (candidates == 0) {
+                    undoPlacements(depth, curDepth, emptyCells, rowMask, colMask, blockMask, solution);
+                    return false;
                 }
+
+                if ((candidates & (candidates - 1)) == 0) {
+                    rowMask[r] |= candidates;
+                    colMask[c] |= candidates;
+                    blockMask[b] |= candidates;
+                    solution[cellIdx] = Integer.numberOfTrailingZeros(candidates) + 1;
+
+                    final int displaced = emptyCells[curDepth];
+                    emptyCells[curDepth] = cellIdx;
+                    emptyCells[i] = displaced;
+                    curDepth++;
+                    progressed = true;
+                } else if (!progressed) {
+                    final int count = Integer.bitCount(candidates);
+                    if (count < bestCount) {
+                        bestCount = count;
+                        bestMask = candidates;
+                        bestIdx = i;
+                    }
+                }
+            }
+
+            if (!progressed) {
+                break;
             }
         }
 
-        final int originalAtDepth = emptyCells[depth];
         final int chosenCell = emptyCells[bestIdx];
-        emptyCells[depth] = chosenCell;
-        emptyCells[bestIdx] = originalAtDepth;
+        emptyCells[bestIdx] = emptyCells[curDepth];
+        emptyCells[curDepth] = chosenCell;
 
         final int r = ROW[chosenCell];
         final int c = COL[chosenCell];
@@ -143,7 +166,7 @@ public class BitmaskMrvStrategy implements SolverStrategy {
             blockMask[b] |= bit;
             solution[chosenCell] = digit;
 
-            if (search(depth + 1, emptyCount, emptyCells, rowMask, colMask, blockMask, solution)) {
+            if (search(curDepth + 1, emptyCount, emptyCells, rowMask, colMask, blockMask, solution)) {
                 return true;
             }
 
@@ -152,10 +175,28 @@ public class BitmaskMrvStrategy implements SolverStrategy {
             blockMask[b] ^= bit;
         }
 
-        emptyCells[depth] = originalAtDepth;
-        emptyCells[bestIdx] = chosenCell;
+        // Do not swap back using bestIdx: failed child calls may have reordered emptyCells[curDepth + 1 .. emptyCount).
+        undoPlacements(depth, curDepth, emptyCells, rowMask, colMask, blockMask, solution);
 
         return false;
+    }
+
+    private void undoPlacements(
+            int fromDepth,
+            int toDepth,
+            int[] emptyCells,
+            int[] rowMask,
+            int[] colMask,
+            int[] blockMask,
+            int[] solution
+    ) {
+        for (int k = toDepth - 1; k >= fromDepth; k--) {
+            final int cellIdx = emptyCells[k];
+            final int bit = 1 << (solution[cellIdx] - 1);
+            rowMask[ROW[cellIdx]] ^= bit;
+            colMask[COL[cellIdx]] ^= bit;
+            blockMask[BLOCK[cellIdx]] ^= bit;
+        }
     }
 
 }
